@@ -7,8 +7,8 @@ const app = express();
 app.use(express.json());
 
 const client = new OpenAI({
-  apiKey: process.env.API_KEY,
-  baseURL: process.env.BASE_URL || 'https://api.deepseek.com',
+    apiKey: process.env.API_KEY,
+    baseURL: process.env.BASE_URL || 'https://api.deepseek.com',
 });
 
 // 内存存储对话历史（生产环境用 Redis / DB）
@@ -16,7 +16,7 @@ const sessions = {};
 
 // ── 主页：内嵌聊天 UI ──────────────────────────────────
 app.get('/', (req, res) => {
-  res.type('html').send(`<!DOCTYPE html>
+    res.type('html').send(`<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
@@ -122,47 +122,51 @@ app.get('/', (req, res) => {
 
 // ── 聊天接口（流式 SSE）─────────────────────────────────
 app.post('/chat', async (req, res) => {
-  const { message, sessionId } = req.body;
-  if (!message) return res.status(400).json({ error: 'message is required' });
+    const { message, sessionId } = req.body;
+    if (!message) return res.status(400).json({ error: 'message is required' });
 
-  if (!sessions[sessionId]) {
-    sessions[sessionId] = [
-      { role: 'system', content: '你是一个乐于助人的AI助手，回答简洁清晰，适当使用 Markdown 格式。' },
-    ];
-  }
-
-  sessions[sessionId].push({ role: 'user', content: message });
-
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('X-Accel-Buffering', 'no'); // 关闭 Nginx 缓冲，确保流式实时
-
-  try {
-    const stream = await client.chat.completions.create({
-      model: process.env.MODEL || 'deepseek-chat',
-      messages: sessions[sessionId],
-      stream: true,
-    });
-
-    let reply = '';
-    for await (const chunk of stream) {
-      const content = chunk.choices[0]?.delta?.content || '';
-      if (content) {
-        reply += content;
-        res.write(content);
-      }
+    if (!sessions[sessionId]) {
+        sessions[sessionId] = [
+            { role: 'system', content: '你是一个乐于助人的AI助手，回答简洁清晰，适当使用 Markdown 格式。' },
+        ];
     }
 
-    sessions[sessionId].push({ role: 'assistant', content: reply });
-    res.end();
-  } catch (err) {
-    console.error('[AI Error]', err.message);
-    res.write('\n⚠️ AI 服务暂时不可用，请稍后重试。');
-    res.end();
-  }
+    sessions[sessionId].push({ role: 'user', content: message });
+
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Accel-Buffering', 'no'); // 关闭 Nginx 缓冲，确保流式实时
+
+    try {
+        const stream = await client.chat.completions.create({
+            model: process.env.MODEL || 'deepseek-chat',
+            messages: sessions[sessionId],
+            stream: true,
+        });
+
+        let reply = '';
+        for await (const chunk of stream) {
+            const content = chunk.choices[0]?.delta?.content || '';
+            if (content) {
+                reply += content;
+                res.write(content);
+            }
+        }
+
+        sessions[sessionId].push({ role: 'assistant', content: reply });
+        res.end();
+    } catch (err) {
+        console.error('[AI Error]', err.message);
+        res.write('\n⚠️ AI 服务暂时不可用，请稍后重试。');
+        res.end();
+    }
 });
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`\n🚀 AI 聊天应用已启动：http://localhost:${PORT}\n`);
-});
+if (process.env.NODE_ENV !== 'production') {
+    const PORT = process.env.PORT || 3000;
+    app.listen(PORT, () => {
+        console.log(`\n🚀 AI 聊天应用已启动：http://localhost:${PORT}\n`);
+    });
+}
+
+module.exports = app;
